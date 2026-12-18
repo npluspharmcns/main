@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
+<title>앤플러스팜 CNS</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page" id="root"></main>
+<script>
+function safeUrl(u){u=(u||'').trim();if(!u)return'';if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(u))u='https://'+u;return/^https?:\/\//i.test(u)?u:''}
+function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+const root=document.getElementById('root');
+const logo=document.createElement('img');logo.className='logo';logo.src='logo.png';logo.alt='앤플러스팜 CNS';root.append(logo);
+fetch('links.json',{cache:'no-store'}).then(r=>r.json()).then(d=>{
+  if(d.name)document.title=d.name;
+  if(d.bio)root.append(el('div','bio',d.bio));
+  const links=(d.links||[]).filter(l=>safeUrl(l.url));
+  if(!links.length)root.append(el('div','empty','아직 등록된 링크가 없어요.'));
+  links.forEach(l=>{const a=el('a','btn',l.title);a.href=safeUrl(l.url);a.target='_blank';a.rel='noopener noreferrer';if(/카카오/.test(l.title)){const w=el('div','btn-wrap');w.append(a,el('div','bubble','궁금한 점이 있으신가요?\n편하게 온라인 상담으로 문의해 주세요.'));root.append(w)}else root.append(a)});
+}).catch(()=>root.append(el('div','empty','링크를 불러오지 못했어요.')));
+</script>
+</body>
+</html>

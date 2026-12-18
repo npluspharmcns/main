@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#ffffff">
+<meta name="robots" content="noindex">
+<title>관리자</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main class="page" id="root"></main>
+<script>
+const LS='linktree_cfg';
+let cfg=null,draft=null,sha=null,msg='',err=false,saving=false;
+try{cfg=JSON.parse(localStorage.getItem(LS)||'null')}catch(e){}
+const root=document.getElementById('root');
+
+function el(tag,props,...kids){const e=document.createElement(tag);
+  for(const k in(props||{})){const v=props[k];if(v==null||v===false)continue;
+    if(k==='class')e.className=v;else if(k.startsWith('on'))e[k]=v;else e.setAttribute(k,v)}
+  kids.forEach(c=>e.append(c));return e}
+function safeUrl(u){u=(u||'').trim();if(!u)return'';if(!/^[a-z][a-z0-9+.-]*:\/\//i.test(u))u='https://'+u;return/^https?:\/\//i.test(u)?u:''}
+const b64e=s=>btoa(unescape(encodeURIComponent(s)));
+const b64d=s=>decodeURIComponent(escape(atob(s.replace(/\n/g,''))));
+const api=()=>`https://api.github.com/repos/${cfg.repo}/contents/${cfg.path}`;
+const hdr=()=>({Authorization:'Bearer '+cfg.token,Accept:'application/vnd.github+json'});
+
+function guessRepo(){
+  const h=location.hostname;
+  if(h.endsWith('.github.io')){const o=h.split('.')[0];const r=location.pathname.split('/')[1];return o+'/'+(r&&!r.endsWith('.html')?r:o+'.github.io')}
+  return '';
+}
+
+function renderSetup(){
+  const w=el('div',{});
+  w.append(el('div',{class:'top'},el('h1',{},'관리자 설정')));
+  const p=el('div',{class:'panel'});
+  const f={repo:guessRepo(),branch:'main',path:'links.json',token:''};
+  Object.assign(f,cfg||{});
+  const field=(label,key,ph,type,hint)=>{
+    p.append(el('label',{},label));
+    p.append(el('input',{value:f[key],placeholder:ph,type:type||'text',autocomplete:'off',oninput:e=>{f[key]=e.target.value.trim()}}));
+    if(hint)p.append(el('div',{class:'hint'},hint));
+  };
+  field('저장소 (사용자명/저장소명)','repo','예: myname/linktree');
+  field('브랜치','branch','main');
+  field('데이터 파일 경로','path','links.json');
+  field('GitHub 토큰','token','github_pat_...','password','이 브라우저에만 저장되며 어디에도 전송되지 않아요. GitHub API 호출에만 사용됩니다.');
+  w.append(p);
+  w.append(el('button',{class:'primary',onclick:()=>{
+    if(!f.repo||!f.token){msg='저장소와 토큰을 입력해 주세요.';err=true;return renderSetup()}
+    cfg=f;try{localStorage.setItem(LS,JSON.stringify(cfg))}catch(e){}
+    msg='';load();
+  }},'연결하기'));
+  if(msg)w.append(el('div',{class:'msg'+(err?' err':'')},msg));
+  root.replaceChildren(w);
+}
+
+async function load(){
+  root.replaceChildren(el('div',{class:'empty'},'불러오는 중…'));
+  try{
+    const r=await fetch(api()+'?ref='+encodeURIComponent(cfg.branch)+'&t='+Date.now(),{headers:hdr()});
+    if(r.status===401){throw new Error('토큰이 올바르지 않거나 만료됐어요.')}
+    if(r.status===404){throw new Error('저장소 또는 파일을 찾을 수 없어요. 저장소 이름, 브랜치, 토큰 권한을 확인해 주세요.')}
+    if(!r.ok)throw new Error('GitHub 오류: '+r.status);
+    const j=await r.json();sha=j.sha;
+    draft=JSON.parse(b64d(j.content));
+    if(!Array.isArray(draft.links))draft.links=[];
+    msg='';renderAdmin();
+  }catch(e){msg=e.message;err=true;renderSetup()}
+}
+
+function renderAdmin(){
+  const w=el('div',{});
+  w.append(el('div',{class:'top'},el('h1',{},'관리자 페이지'),el('a',{href:'index.html',target:'_blank'},'방문자 페이지 →')));
+  const prof=el('div',{class:'panel'},el('h2',{},'프로필'));
+  prof.append(el('label',{},'이름'));
+  prof.append(el('input',{value:draft.name||'',oninput:e=>{draft.name=e.target.value}}));
+  prof.append(el('label',{},'소개'));
+  const ta=el('textarea',{rows:'2',oninput:e=>{draft.bio=e.target.value}});ta.value=draft.bio||'';
+  prof.append(ta);w.append(prof);
+  draft.links.forEach((l,i)=>{
+    const p=el('div',{class:'panel'},el('h2',{},'링크 '+(i+1)));
+    p.append(el('label',{},'버튼 텍스트'));
+    p.append(el('input',{value:l.title,placeholder:'예: 내 블로그',oninput:e=>{l.title=e.target.value}}));
+    p.append(el('label',{},'주소 (URL)'));
+    p.append(el('input',{value:l.url,placeholder:'https://',inputmode:'url',oninput:e=>{l.url=e.target.value}}));
+    p.append(el('div',{class:'row'},
+      el('button',{class:'sm',disabled:i===0,onclick:()=>move(i,-1)},'↑ 위로'),
+      el('button',{class:'sm',disabled:i===draft.links.length-1,onclick:()=>move(i,1)},'↓ 아래로'),
+      el('button',{class:'sm del',onclick:()=>{draft.links.splice(i,1);renderAdmin()}},'삭제')));
+    w.append(p);
+  });
+  w.append(el('button',{class:'add',onclick:()=>{draft.links.push({title:'',url:''});renderAdmin()}},'+ 링크 추가'));
+  w.append(el('button',{class:'primary',disabled:saving,onclick:save},saving?'저장 중…':'저장하기'));
+  if(msg)w.append(el('div',{class:'msg'+(err?' err':'')},msg));
+  w.append(el('div',{class:'row'},el('button',{class:'sm',onclick:()=>{msg='';renderSetup()}},'연결 설정'),
+    el('button',{class:'sm del',onclick:()=>{try{localStorage.removeItem(LS)}catch(e){}cfg=null;draft=null;renderSetup()}},'토큰 삭제(로그아웃)')));
+  root.replaceChildren(w);
+}
+function move(i,d){const a=draft.links;[a[i],a[i+d]]=[a[i+d],a[i]];renderAdmin()}
+
+async function save(){
+  const links=[];
+  for(const l of draft.links){
+    const t=(l.title||'').trim(),u=safeUrl(l.url);
+    if(!t&&!(l.url||'').trim())continue;
+    if(!t||!u){msg='모든 링크에 버튼 텍스트와 올바른 주소(http 또는 https)를 입력해 주세요.';err=true;return renderAdmin()}
+    links.push({title:t,url:u});
+  }
+  const data={name:(draft.name||'').trim()||'내 링크',bio:(draft.bio||'').trim(),links};
+  saving=true;msg='';renderAdmin();
+  try{
+    const r=await fetch(api(),{method:'PUT',headers:{...hdr(),'Content-Type':'application/json'},
+      body:JSON.stringify({message:'링크 업데이트',content:b64e(JSON.stringify(data,null,2)+'\n'),sha,branch:cfg.branch})});
+    if(!r.ok){
+      let m='';try{m=(await r.json()).message}catch(e){}
+      if(r.status===403||r.status===404)throw new Error('쓰기 권한이 없어요. 토큰의 Contents 권한을 Read and write로 설정했는지 확인해 주세요.');
+      if(r.status===409||r.status===422)throw new Error('파일이 다른 곳에서 먼저 수정됐어요. 새로고침 후 다시 시도해 주세요.');
+      throw new Error(m||('저장 실패: '+r.status));
+    }
+    const j=await r.json();sha=j.content.sha;draft=data;
+    err=false;msg='저장했어요! GitHub Pages에 반영되기까지 1~2분 걸릴 수 있어요.';
+  }catch(e){err=true;msg=e.message}
+  saving=false;renderAdmin();
+}
+
+cfg&&cfg.token?load():renderSetup();
+</script>
+</body>
+</html>
